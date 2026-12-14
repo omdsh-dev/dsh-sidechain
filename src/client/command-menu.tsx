@@ -42,7 +42,7 @@ export function installCommandMenu(ctx: Context): () => void {
       dispose = undefined
       if (native === undefined) return
       const NativeMenu = native.component
-      wrapper = function SidechainCommandMenu(props: MenuViewProps): JSX.Element {
+      wrapper = function SidechainCommandMenu(props: MenuViewProps): React.JSX.Element {
         const snapshot = useSyncExternalStore(
           listener => props.menu.subscribe(listener), () => props.menu.getSnapshot(), () => props.menu.getSnapshot(),
         )

@@ -24,7 +24,7 @@ import type { SidechainModes } from './sidechain-projection.ts'
 export type SideActivation = Pick<SubagentActivation, 'childId' | 'result' | 'dispose'>
 
 export type SubagentsLike = {
-  getProvider(name: string): Pick<SubagentProvider, 'name' | 'inheritsParentContext' | 'prepareContinuable'> | undefined
+  getProvider(name: string): Pick<SubagentProvider, 'name' | 'inheritsParentContext' | 'continuable'> | undefined
 } & ({
   startActivation(spec: SubagentActivationSpec): Promise<SideActivation>
 } | {

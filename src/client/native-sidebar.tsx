@@ -51,7 +51,7 @@ export interface ReadOnlyMatch {
 
 export function SidechainReadOnly({ matched, useSession, useSessions, refresh, stop, t }: PropsRuntime<'conversation.composer'>
   & PropsLocale<typeof NS> & ReadOnlyActions
-  & { matched: ReadOnlyMatch }): JSX.Element {
+  & { matched: ReadOnlyMatch }): React.JSX.Element {
   const running = useSession(session => session?.running === true)
   const unavailable = useSessions(state => {
     const projection = state.projectionsBySession[matched.parentId]

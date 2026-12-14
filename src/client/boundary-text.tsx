@@ -28,7 +28,7 @@ export const boundaryTextRule: UserTextRule<'sidechain-boundary'> = {
 }
 
 export function SidechainBoundary({ node, raw, sessionId, useSession, useSessions, t }:
-  UserTextNodeProps<'sidechain-boundary'> & PropsLocale<typeof NS>): JSX.Element {
+  UserTextNodeProps<'sidechain-boundary'> & PropsLocale<typeof NS>): React.JSX.Element {
   const parentId = useSession(session => session.subagent?.address.parentSessionId)
   const mode = useSessions(state => parentId === undefined ? undefined : state.projectionsBySession[parentId]?.values.sidechainModes?.[sessionId])
   const [expanded, setExpanded] = useState(false)

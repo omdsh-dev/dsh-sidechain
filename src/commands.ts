@@ -29,7 +29,8 @@ export function createSidechainCommands(
     if (provider === undefined) {
       return `sidechain: provider "${deps.providerName}" is not registered — mount @deepseek-ai/dsh-subagent-fork-in-process (or set providerName in the plugin config).`
     }
-    if (provider.prepareContinuable === undefined || !provider.inheritsParentContext) {
+    const continuable = provider.continuable ?? ('prepareContinuable' in provider && typeof provider.prepareContinuable === 'function')
+    if (!continuable || !provider.inheritsParentContext) {
       return `sidechain: provider "${deps.providerName}" must be a local fork provider so side conversations inherit history and enforce tool restrictions.`
     }
     return undefined

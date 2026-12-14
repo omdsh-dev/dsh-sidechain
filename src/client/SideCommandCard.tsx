@@ -74,7 +74,7 @@ export function observeCreatedChildren(
 }
 
 /** The command card can reopen history; the composer observer owns live discovery. */
-export function SideCommandCard({ node, openChild, t }: SideCommandCardProps): JSX.Element {
+export function SideCommandCard({ node, openChild, t }: SideCommandCardProps): React.JSX.Element {
   const kind: SideCommandKind = node.name === 'btw' ? 'btw' : 'side'
   const childId = resolveChildSessionId(node, kind)
   const outcome = node.outcome

@@ -62,10 +62,10 @@ interface Harness {
 function makeHarness(deps: SideDeps = DEFAULT_DEPS): Harness {
   const subagents = {
     startActivation: vi.fn(),
-    getProvider: vi.fn(() => ({ name: deps.providerName, inheritsParentContext: true, prepareContinuable: vi.fn() })),
+    getProvider: vi.fn(() => ({ name: deps.providerName, inheritsParentContext: true, continuable: true })),
   } as unknown as Harness['subagents']
   const projections = { snapshot: vi.fn<SessionProjectionRegistry['snapshot']>(() => ({
-    asOfSeq: SessionSeq(0), values: { subagentCatalog: [], sidechainModes: {} },
+    asOfSeq: SessionSeq(0), meta: {}, values: { subagentCatalog: [], sidechainModes: {} },
   })) }
   const noteChild = vi.fn<SettlementSilence['noteChild']>()
   const reserveChild = vi.fn<SettlementSilence['reserveChild']>(() => CHILD_ID)
@@ -262,6 +262,7 @@ describe('/btw (non-blocking one-shot side question)', () => {
     subagents.startActivation.mockResolvedValue(runOf())
     for (const provider of [
       { name: 'fork', inheritsParentContext: true },
+      { name: 'fork', inheritsParentContext: false, continuable: true },
       { name: 'fork', inheritsParentContext: false, prepareContinuable: vi.fn() },
     ]) {
       subagents.getProvider.mockReturnValue(provider)
@@ -305,7 +306,7 @@ describe('/side (continuable side thread)', () => {
 
   it('lists children of the current session through /side list', async () => {
     const { projections, commands } = makeHarness()
-    projections.snapshot.mockReturnValue({ asOfSeq: SessionSeq(0), values: {
+    projections.snapshot.mockReturnValue({ asOfSeq: SessionSeq(0), meta: {}, values: {
       subagentCatalog: [
         childEntry({ id: 'other-child' as SessionId, label: 'seams research' }),
         childEntry({ label: 'quick check' }),
@@ -332,7 +333,7 @@ describe('/side (continuable side thread)', () => {
 
   it('reports an unavailable catalog instead of claiming there are no children', async () => {
     const { projections, commands } = makeHarness()
-    projections.snapshot.mockReturnValue({ asOfSeq: SessionSeq(0), values: {} })
+    projections.snapshot.mockReturnValue({ asOfSeq: SessionSeq(0), meta: {}, values: {} })
     const result = await invoke(commands[0]!, 'list')
     expect(result.kind).toBe('error')
     expect(result.text).toContain('catalog projection is not available')
@@ -341,6 +342,7 @@ describe('/side (continuable side thread)', () => {
 
 it('preserves the legacy activation request for previously supported hosts', async () => {
   const { subagents, projections, noteChild, reserveChild } = makeHarness()
+  subagents.getProvider.mockReturnValue({ name: 'fork', inheritsParentContext: true, prepareContinuable: vi.fn() })
   const legacy = { ...subagents, listChildren: vi.fn() }
   const commands = createSidechainCommands(legacy, DEFAULT_DEPS, { noteChild, reserveChild }, projections)
   for (const command of commands) {
