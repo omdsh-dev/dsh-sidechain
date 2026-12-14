@@ -22,18 +22,14 @@ import { SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
 type DeliveryMethod = 'followup' | 'steer' | 'inject'
 const DELIVERY_METHODS: readonly DeliveryMethod[] = ['followup', 'steer', 'inject']
 
-/** Per-plugin-instance settlement suppression face. */
 export interface SettlementSilence {
   hasChild(childId: SessionId): boolean
   /** Reserve a child id before asynchronous child startup can settle. */
   reserveChild(parent: Agent): SessionId
-  /** Register and immediately protect the parent of one side child. */
-  noteChild(parent: Agent, childId: SessionId): void
   /** Restore wrapped agents and remove the future-agent listener. */
   dispose(): void
 }
 
-/** The persisted child-id registry file (under the DSH home, like settings). */
 function registryPath(): string {
   const home = process.env.DSH_HOME ?? join(homedir(), '.dsh')
   return join(home, 'sidechain-children.json')
@@ -67,10 +63,6 @@ function isSideChildDelivery(message: UserMessage, children: ReadonlySet<Session
     && children.has(source.senderSessionId as SessionId)
 }
 
-/**
- * Install the parent-inbox boundary for side settlement notices.
- * @param ctx - root plugin context, used to protect future/resumed agents.
- */
 export function createSettlementSilence(ctx: Context): SettlementSilence {
   const children = loadChildren()
   const patched = new Map<Agent, ReadonlyMap<DeliveryMethod, PropertyDescriptor | undefined>>()
@@ -105,17 +97,12 @@ export function createSettlementSilence(ctx: Context): SettlementSilence {
       saveChildren(children)
       return childId
     },
-    noteChild(parent, childId): void {
-      protect(parent)
-      children.add(childId)
-      saveChildren(children)
-    },
     dispose(): void {
       removeCreatedListener()
       for (const [agent, descriptors] of patched) {
         for (const method of DELIVERY_METHODS) {
           const descriptor = descriptors.get(method)
-          if (descriptor === undefined) delete (agent as unknown as Record<string, unknown>)[method]
+          if (descriptor === undefined) Reflect.deleteProperty(agent, method)
           else Object.defineProperty(agent, method, descriptor)
         }
       }

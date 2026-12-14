@@ -1,8 +1,3 @@
-/**
- * Unit tests for the dsh-sidechain browser half: the jump-target resolver and
- * the slot registration wiring (auto-open of created side conversations).
- */
-
 import { describe, expect, it, vi } from 'vitest'
 import type { CommandNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { MenuState } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
@@ -32,19 +27,19 @@ describe('resolveChildSessionId', () => {
     expect(resolveChildSessionId(node({
       name: 'side',
       outcome: { kind: 'success', text: `Side conversation started: ${CHILD_ID}.` },
-    }), 'side')).toBe(CHILD_ID)
+    }))).toBe(CHILD_ID)
   })
 
   it('resolves /btw success text with the started marker', () => {
     expect(resolveChildSessionId(node({
       name: 'btw',
       outcome: { kind: 'success', text: `BTW question started: ${CHILD_ID}.` },
-    }), 'btw')).toBe(CHILD_ID)
+    }))).toBe(CHILD_ID)
   })
 
-  it('returns undefined on malformed text', () => {
-    expect(resolveChildSessionId(node({ outcome: { kind: 'success', text: 'no id here' } }), 'side')).toBeUndefined()
-    expect(resolveChildSessionId(node({ outcome: { kind: 'success', text: 'plain answer' } }), 'btw')).toBeUndefined()
+  it('rejects malformed or mismatched command results', () => {
+    expect(resolveChildSessionId(node({ outcome: { kind: 'success', text: 'no id here' } }))).toBeUndefined()
+    expect(resolveChildSessionId(node({ name: 'btw', outcome: { kind: 'success', text: `Side conversation started: ${CHILD_ID}.` } }))).toBeUndefined()
   })
 })
 

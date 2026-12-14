@@ -4,12 +4,12 @@ import type { UserTextNodeProps, UserTextRule } from '@deepseek-ai/dsh-client-ui
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '../sidechain-projection.ts'
-import { SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE } from '../prompts.ts'
+import { SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE, type SideMode } from '../prompts.ts'
 import { NS } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
   interface UserTextDataMap {
-    'sidechain-boundary': { readonly mode: 'side' | 'btw' }
+    'sidechain-boundary': { readonly mode: SideMode }
   }
 }
 

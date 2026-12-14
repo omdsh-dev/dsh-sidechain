@@ -1,11 +1,3 @@
-/**
- * Command cards for `/side` and `/btw` (browser half). Live child discovery
- * is owned by the always-mounted composer observer, not
- * the card: blank sessions deliberately do not render chat rows, and fast
- * commands may settle before a row mounts.
- *
- */
-
 import type { CommandNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -19,24 +11,14 @@ export interface SideCommandCardProps extends NativeChildActions, PropsLocale<ty
   node: CommandNode
 }
 
-/** Command key → child mode carried by the host's success text marker. */
-export type SideCommandKind = 'side' | 'btw'
-
 const MARKDOWN_LABELS = {
   code: { copyLabel: 'Copy', copiedLabel: 'Copied' },
   footnotes: 'Footnotes',
 } as const
 
-/**
- * Resolve the created child session id from a settled command node, or
- * undefined while the command is running, failed, or the id is absent.
- * The host pins the id in a stable marker: `/side` texts start with
- * `Side conversation started: <uuid>.`, `/btw` texts with
- * `BTW question started: <uuid>.`.
- */
-export function resolveChildSessionId(node: CommandNode, kind: SideCommandKind): SessionId | undefined {
+export function resolveChildSessionId(node: CommandNode): SessionId | undefined {
   const created = sideCommandResult(node.outcome)
-  return created?.mode === kind ? created.childId : undefined
+  return created && created.mode === node.name ? created.childId : undefined
 }
 
 /** Last resolved child id for each observed sidechain command. */
@@ -59,7 +41,7 @@ export function observeCreatedChildren(
   const children: SessionId[] = []
   for (const node of nodes) {
     if (node.name !== 'side' && node.name !== 'btw') continue
-    const child = resolveChildSessionId(node, node.name)
+    const child = resolveChildSessionId(node)
     if (
       previous !== undefined
       && node.time >= startedAt
@@ -75,14 +57,13 @@ export function observeCreatedChildren(
 
 /** The command card can reopen history; the composer observer owns live discovery. */
 export function SideCommandCard({ node, openChild, t }: SideCommandCardProps): React.JSX.Element {
-  const kind: SideCommandKind = node.name === 'btw' ? 'btw' : 'side'
-  const childId = resolveChildSessionId(node, kind)
+  const childId = resolveChildSessionId(node)
   const outcome = node.outcome
   const label = outcome === null
     ? '…'
     : outcome.kind === 'error'
       ? (outcome.text ?? '')
-      : (outcome.text ?? `/${kind}`)
+      : (outcome.text ?? `/${node.name}`)
   return (
     <div
       style={{
@@ -93,8 +74,7 @@ export function SideCommandCard({ node, openChild, t }: SideCommandCardProps): R
         lineHeight: '1.5',
       }}
     >
-      <strong style={{ whiteSpace: 'nowrap', display: 'block', marginBottom: '2px' }}>/{node.name ?? kind}</strong>
-      {/* The /btw answer and /side notice render as markdown (tables, code, lists). */}
+      <strong style={{ whiteSpace: 'nowrap', display: 'block', marginBottom: '2px' }}>/{node.name}</strong>
       <div style={{ overflowX: 'auto' }}>
         <MarkdownText text={label} streaming={false} labels={MARKDOWN_LABELS} />
       </div>

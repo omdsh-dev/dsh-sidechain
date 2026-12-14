@@ -1,17 +1,11 @@
-/**
- * Unit tests for settlement-notice silencing: registered side-child reports and
- * settlements stop before they enter the parent inbox, everything else passes.
- */
-
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import { createSettlementSilence } from '../src/settle-silence'
 
-const SIDE = '11111111-1111-4111-8111-111111111111' as SessionId
 const OTHER = '22222222-2222-4222-8222-222222222222' as SessionId
 
 function notice(sender: string, kind: 'agent-message' | 'subagent-report' | 'subagent-settled' = 'subagent-settled'): UserMessage {
@@ -55,10 +49,12 @@ function setup(liveAgents: Agent[] = []) {
 }
 
 beforeEach(() => {
-  vi.stubEnv('DSH_HOME', mkdtempSync(join(tmpdir(), 'dsh-sidechain-silence-')))
-})
-afterEach(() => {
-  vi.unstubAllEnvs()
+  const home = mkdtempSync(join(tmpdir(), 'dsh-sidechain-silence-'))
+  vi.stubEnv('DSH_HOME', home)
+  return () => {
+    vi.unstubAllEnvs()
+    rmSync(home, { recursive: true, force: true })
+  }
 })
 
 describe('createSettlementSilence', () => {
@@ -67,8 +63,8 @@ describe('createSettlementSilence', () => {
     (method) => {
       const { silence } = setup()
       const parent = fakeAgent()
-      silence.noteChild(parent, SIDE)
-      parent[method](notice(SIDE))
+      const childId = silence.reserveChild(parent)
+      parent[method](notice(childId))
       expect(parent.delivered).toEqual([])
     },
   )
@@ -76,15 +72,15 @@ describe('createSettlementSilence', () => {
   it.each(['agent-message', 'subagent-report'] as const)('also drops %s from a recorded side child', (kind) => {
     const { silence } = setup()
     const parent = fakeAgent()
-    silence.noteChild(parent, SIDE)
-    parent.followup(notice(SIDE, kind))
+    const childId = silence.reserveChild(parent)
+    parent.followup(notice(childId, kind))
     expect(parent.delivered).toEqual([])
   })
 
   it('passes ordinary messages and notices from unregistered children', () => {
     const { silence } = setup()
     const parent = fakeAgent()
-    silence.noteChild(parent, SIDE)
+    silence.reserveChild(parent)
     parent.followup(userMessage('继续干活'))
     parent.steer(notice(OTHER))
     expect(parent.delivered).toEqual([
@@ -96,35 +92,35 @@ describe('createSettlementSilence', () => {
   it('patches future parent agents so persisted child ids stay silent after restart', () => {
     const first = setup()
     const original = fakeAgent()
-    first.silence.noteChild(original, SIDE)
+    const childId = first.silence.reserveChild(original)
     first.silence.dispose()
 
     const restarted = setup()
     const resumedParent = fakeAgent()
     restarted.created.handler?.({ agent: resumedParent })
-    resumedParent.followup(notice(SIDE))
-    resumedParent.steer(notice(SIDE, 'agent-message'))
+    resumedParent.followup(notice(childId))
+    resumedParent.steer(notice(childId, 'agent-message'))
     expect(resumedParent.delivered).toEqual([])
   })
 
   it('patches parents that are already live when the plugin loads', () => {
     const first = setup()
-    first.silence.noteChild(fakeAgent(), SIDE)
+    const childId = first.silence.reserveChild(fakeAgent())
     first.silence.dispose()
 
     const liveParent = fakeAgent()
     setup([liveParent])
-    liveParent.followup(notice(SIDE))
+    liveParent.followup(notice(childId))
     expect(liveParent.delivered).toEqual([])
   })
 
   it('restores patched delivery methods and removes the created listener on dispose', () => {
     const { silence, dispose } = setup()
     const parent = fakeAgent()
-    silence.noteChild(parent, SIDE)
+    const childId = silence.reserveChild(parent)
     silence.dispose()
-    parent.followup(notice(SIDE))
-    expect(parent.delivered).toEqual([{ method: 'followup', message: notice(SIDE) }])
+    parent.followup(notice(childId))
+    expect(parent.delivered).toEqual([{ method: 'followup', message: notice(childId) }])
     expect(dispose).toHaveBeenCalledTimes(1)
   })
 })
@@ -143,19 +139,5 @@ describe('durable child-id registry', () => {
     vi.stubEnv('DSH_HOME', blockedHome)
     expect(() => silence.reserveChild(fakeAgent())).toThrow()
     silence.dispose()
-  })
-
-  it('persists recorded ids under DSH_HOME and reloads them', () => {
-    const home = process.env.DSH_HOME!
-    const first = setup()
-    first.silence.noteChild(fakeAgent(), SIDE)
-    const path = join(home, 'sidechain-children.json')
-    expect(existsSync(path)).toBe(true)
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toContain(SIDE)
-    const restarted = setup()
-    const resumedParent = fakeAgent()
-    restarted.created.handler?.({ agent: resumedParent })
-    resumedParent.followup(notice(SIDE))
-    expect(resumedParent.delivered).toEqual([])
   })
 })

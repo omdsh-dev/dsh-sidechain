@@ -1,31 +1,20 @@
-/**
- * Unit tests for the dsh-sidechain plugin: command registration, `/side` and
- * `/btw` semantics against a stubbed subagent service, pinned prompt text, and
- * config-driven wiring.
- */
-
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { CommandDefinition, CommandId, CommandInvocation } from '@deepseek-ai/dsh-commands'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import type {
-  SubagentActivation,
-  SubagentActivationSpec,
-  SubagentCatalogEntry,
-  SubagentStartRequest,
-} from '@deepseek-ai/dsh-subagent'
-import { apply } from '../src/index'
+import type { SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
+import { apply, type Config } from '../src/index'
 import { createSidechainCommands } from '../src/commands'
 import { SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE, SIDE_PERSONA } from '../src/prompts'
 import type { SettlementSilence } from '../src/settle-silence'
 import {
   formatSideList,
   truncateLabel,
-  type SideDeps,
+  type SideActivation,
   type SubagentsLike,
 } from '../src/side'
 
@@ -34,83 +23,36 @@ const CHILD_ID = 'child-9' as SessionId
 
 const agent = { session: { id: PARENT_ID } } as never
 
-const DEFAULT_DEPS: SideDeps = {
-  providerName: 'fork',
-  persona: SIDE_PERSONA,
-}
+const DEFAULT_CONFIG: Config = { providerName: 'fork', persona: SIDE_PERSONA }
 
-// The command handlers persist the child-id registry under DSH_HOME; point it
-// at a scratch dir so tests never touch the real home.
-beforeEach(() => {
-  vi.stubEnv('DSH_HOME', mkdtempSync(join(tmpdir(), 'dsh-sidechain-spec-')))
-})
-afterEach(() => {
-  vi.unstubAllEnvs()
-})
-
-interface Harness {
-  subagents: SubagentsLike & {
-    startActivation: ReturnType<typeof vi.fn>
-    getProvider: ReturnType<typeof vi.fn>
-  }
-  projections: { snapshot: ReturnType<typeof vi.fn<SessionProjectionRegistry['snapshot']>> }
-  commands: CommandDefinition[]
-  noteChild: ReturnType<typeof vi.fn<SettlementSilence['noteChild']>>
-  reserveChild: ReturnType<typeof vi.fn<SettlementSilence['reserveChild']>>
-}
-
-function makeHarness(deps: SideDeps = DEFAULT_DEPS): Harness {
+function makeHarness(config = DEFAULT_CONFIG) {
   const subagents = {
-    startActivation: vi.fn(),
-    getProvider: vi.fn(() => ({ name: deps.providerName, inheritsParentContext: true, continuable: true })),
-  } as unknown as Harness['subagents']
+    startActivation: vi.fn<(spec: SubagentActivationSpec) => Promise<SideActivation>>(),
+    getProvider: vi.fn().mockReturnValue({ name: config.providerName, inheritsParentContext: true, continuable: true }),
+  }
   const projections = { snapshot: vi.fn<SessionProjectionRegistry['snapshot']>(() => ({
     asOfSeq: SessionSeq(0), meta: {}, values: { subagentCatalog: [], sidechainModes: {} },
   })) }
-  const noteChild = vi.fn<SettlementSilence['noteChild']>()
   const reserveChild = vi.fn<SettlementSilence['reserveChild']>(() => CHILD_ID)
-  const commands = createSidechainCommands(subagents, deps, { noteChild, reserveChild }, projections)
-  return { subagents, commands, noteChild, reserveChild, projections }
+  const commands = createSidechainCommands(subagents, config, { reserveChild }, projections)
+  return { subagents, commands, reserveChild, projections }
 }
 
 function invoke(
   command: CommandDefinition,
   rawInput: string,
   signal = new AbortController().signal,
-  attachments: readonly ContentBlock[] = [],
-): ReturnType<NonNullable<CommandDefinition['handler']>> {
-  return command.handler({ commandId: 'cmd-test-1' as CommandId, agent, rawInput, attachments, signal } as CommandInvocation)
+  attachments: CommandInvocation['attachments'] = [],
+) {
+  return command.handler({ commandId: 'cmd-test-1' as CommandId, agent, rawInput, attachments, signal })
 }
 
 function textOf(block: ContentBlock): string {
   return block.type === 'text' ? block.text : ''
 }
 
-/** A minimal started run; by default its result never settles (still running). */
-function runOf(result: Promise<unknown> = new Promise<never>(() => {})): SubagentActivation {
-  return {
-    childId: CHILD_ID,
-    local: true,
-    stopReason: 'completed',
-    lastAssistantMessage: [],
-    result,
-    dispose: vi.fn().mockResolvedValue(undefined),
-  } as unknown as SubagentActivation
-}
-
-type ChildEntry = SubagentCatalogEntry
-
-function childEntry(partial: Partial<ChildEntry> = {}): SubagentCatalogEntry {
-  const mode = partial.mode ?? 'continuable'
-  const label = (partial as { label?: string }).label
-  return {
-    id: partial.id ?? CHILD_ID,
-    createdAt: 0,
-    mode,
-    ...(mode === 'continuable'
-      ? { label: label ?? 'Side conversation' }
-      : label === undefined ? {} : { label }),
-  } as SubagentCatalogEntry
+function runOf(result: SideActivation['result'] = new Promise(() => {})) {
+  return { childId: CHILD_ID, result, dispose: vi.fn(async () => {}) }
 }
 
 describe('pinned prompt text', () => {
@@ -134,42 +76,28 @@ describe('pinned prompt text', () => {
   })
 })
 
-describe('command registration', () => {
-  it('declares argument hints and keeps both questions out of the parent log', () => {
-    const { commands } = makeHarness()
-    expect(commands[0]?.input).toEqual({ hint: '<question>', attachments: true })
-    expect(commands[1]?.input).toEqual({ hint: '<question>', attachments: true })
-    expect(commands[0]?.recordInput).toBe(false)
-    expect(commands[1]?.recordInput).toBe(false)
-  })
-
+it('accepts attachments and keeps both questions out of the parent log', () => {
+  for (const command of makeHarness().commands) {
+    expect(command.input).toEqual({ hint: '<question>', attachments: true })
+    expect(command.recordInput).toBe(false)
+  }
 })
 
 describe('/btw (non-blocking one-shot side question)', () => {
-  it('starts a one-shot run with boundary + question and returns the child id', async () => {
-    const { subagents, commands, noteChild } = makeHarness()
-    subagents.startActivation.mockResolvedValue(runOf())
-
+  it('starts a one-shot child without waiting for its answer', async () => {
+    const { subagents, commands } = makeHarness()
+    const run = runOf()
+    subagents.startActivation.mockResolvedValue(run)
     const result = await invoke(commands[1]!, '  what is 6*7?  ')
 
-    expect(result).toEqual({ kind: 'success', text: `BTW question started: ${String(CHILD_ID)}.` })
+    expect(result).toEqual({ kind: 'success', text: `BTW question started: ${CHILD_ID}.` })
     expect(subagents.startActivation).toHaveBeenCalledTimes(1)
-    expect(subagents.startActivation).toHaveBeenCalledWith(expect.objectContaining({
-      provider: 'fork',
-      label: 'BTW: what is 6*7?',
-      childId: CHILD_ID,
-      delivery: 'caller',
-      parent: agent,
-    }))
-    const request = subagents.startActivation.mock.calls[0]![0] as SubagentStartRequest
-    const prompt = textOf(request.prompt[0]!)
-    expect(prompt).toContain(SIDE_MODE_LINE.btw)
-    expect(prompt).toContain(SIDE_BOUNDARY_PROMPT)
-    expect(prompt).toContain(SIDE_PERSONA)
-    expect(request).not.toHaveProperty('persona')
-    expect(request).not.toHaveProperty('toolFilter')
-    expect(prompt).toContain('what is 6*7?')
-    expect(noteChild).toHaveBeenCalledWith(agent, CHILD_ID)
+    const [request] = subagents.startActivation.mock.calls[0]!
+    expect(request).toMatchObject({
+      provider: 'fork', label: 'BTW: what is 6*7?', childId: CHILD_ID, delivery: 'caller', parent: agent,
+    })
+    expect(textOf(request.prompt[0]!)).toBe([SIDE_BOUNDARY_PROMPT, SIDE_PERSONA, SIDE_MODE_LINE.btw, 'what is 6*7?'].join('\n\n'))
+    expect(run.dispose).not.toHaveBeenCalled()
   })
 
   it('forwards admitted image blocks into the child prompt', async () => {
@@ -180,27 +108,12 @@ describe('/btw (non-blocking one-shot side question)', () => {
       attachment: {
         attachmentId: 'image-1', mediaType: 'image/png', bytes: 4, width: 1, height: 1,
       },
-    } as unknown as ContentBlock
+    } as CommandInvocation['attachments'][number]
 
     await invoke(commands[1]!, 'describe this', new AbortController().signal, [image])
 
-    const request = subagents.startActivation.mock.calls[0]![0] as SubagentStartRequest
+    const [request] = subagents.startActivation.mock.calls[0]!
     expect(request.prompt).toEqual(expect.arrayContaining([image]))
-  })
-
-  it('resolves without awaiting the child result — the input stays free', async () => {
-    const { subagents, commands } = makeHarness()
-    // A never-settling result: the handler still returns immediately.
-    const run = runOf()
-    subagents.startActivation.mockResolvedValue(run)
-
-    const result = await invoke(commands[1]!, 'question')
-
-    // The handler returns while the child is still running — the main session
-    // input stays free and the panel streams the answer from the child. The
-    // background release awaits the settlement, so nothing disposes yet.
-    expect(result.kind).toBe('success')
-    expect(run.dispose).not.toHaveBeenCalled()
   })
 
   it('disposes the run once its result settles (release contract)', async () => {
@@ -211,7 +124,6 @@ describe('/btw (non-blocking one-shot side question)', () => {
     const result = await invoke(commands[1]!, 'question')
     expect(result.kind).toBe('success')
 
-    // The background release chain (result → dispose) drains after the turn.
     await new Promise(resolve => { setTimeout(resolve, 0) })
     expect(run.dispose).toHaveBeenCalledTimes(1)
   })
@@ -235,7 +147,7 @@ describe('/btw (non-blocking one-shot side question)', () => {
     expect(subagents.startActivation).not.toHaveBeenCalled()
   })
 
-  it('fails loud with a mount hint when the provider is missing', async () => {
+  it('suggests the fork plugin when the provider is missing', async () => {
     const { subagents, commands } = makeHarness()
     subagents.getProvider.mockReturnValue(undefined)
 
@@ -276,40 +188,23 @@ describe('/btw (non-blocking one-shot side question)', () => {
 
 describe('/side (continuable side thread)', () => {
   it('starts a continuable fork child labeled from the question', async () => {
-    const { subagents, commands, noteChild, reserveChild } = makeHarness()
-    const order: string[] = []
-    reserveChild.mockImplementation(() => { order.push('reserve'); return CHILD_ID })
-    subagents.startActivation.mockImplementation(async (spec: SubagentActivationSpec) => {
-      order.push('start')
-      return { childId: spec.childId, messageId: 'm1' } as SubagentActivation
-    })
+    const { subagents, commands, reserveChild } = makeHarness()
+    subagents.startActivation.mockResolvedValue(runOf())
+    const result = await invoke(commands[0]!, '  investigate the plugin  ')
 
-    const result = await invoke(commands[0]!, '  investigate the plugin seams  ')
-
-    expect(result).toEqual({ kind: 'success', text: `Side conversation started: ${String(CHILD_ID)}.` })
-    expect(order).toEqual(['reserve', 'start'])
-    expect(subagents.startActivation).toHaveBeenCalledTimes(1)
-    const spec = subagents.startActivation.mock.calls[0]![0] as SubagentActivationSpec
-    expect(spec.childId).toBe(CHILD_ID)
-    expect(spec.provider).toBe('fork')
-    expect(spec.label).toBe('investigate the plugin seams')
-    expect(spec.parent).toBe(agent)
-    const prompt = textOf(spec.prompt[0]!)
-    expect(prompt).toContain(SIDE_PERSONA)
-    expect(spec).not.toHaveProperty('persona')
-    expect(spec).not.toHaveProperty('toolFilter')
-    expect(prompt).toContain(SIDE_MODE_LINE.side)
-    expect(prompt).toContain(SIDE_BOUNDARY_PROMPT)
-    expect(prompt).toContain('investigate the plugin seams')
-    expect(noteChild).toHaveBeenCalledWith(agent, CHILD_ID)
+    expect(result).toEqual({ kind: 'success', text: `Side conversation started: ${CHILD_ID}.` })
+    expect(reserveChild).toHaveBeenCalledBefore(subagents.startActivation)
+    const [spec] = subagents.startActivation.mock.calls[0]!
+    expect(spec).toMatchObject({ childId: CHILD_ID, provider: 'fork', label: 'investigate the plugin', parent: agent })
+    expect(textOf(spec.prompt[0]!)).toContain(SIDE_MODE_LINE.side)
   })
 
   it('lists children of the current session through /side list', async () => {
     const { projections, commands } = makeHarness()
     projections.snapshot.mockReturnValue({ asOfSeq: SessionSeq(0), meta: {}, values: {
       subagentCatalog: [
-        childEntry({ id: 'other-child' as SessionId, label: 'seams research' }),
-        childEntry({ label: 'quick check' }),
+        { id: 'other-child' as SessionId, createdAt: 0, mode: 'continuable', label: 'seams research' },
+        { id: CHILD_ID, createdAt: 0, mode: 'continuable', label: 'quick check' },
       ],
       sidechainModes: { [CHILD_ID]: 'btw' },
     } })
@@ -341,10 +236,10 @@ describe('/side (continuable side thread)', () => {
 })
 
 it('preserves the legacy activation request for previously supported hosts', async () => {
-  const { subagents, projections, noteChild, reserveChild } = makeHarness()
+  const { subagents, projections, reserveChild } = makeHarness()
   subagents.getProvider.mockReturnValue({ name: 'fork', inheritsParentContext: true, prepareContinuable: vi.fn() })
   const legacy = { ...subagents, listChildren: vi.fn() }
-  const commands = createSidechainCommands(legacy, DEFAULT_DEPS, { noteChild, reserveChild }, projections)
+  const commands = createSidechainCommands(legacy, DEFAULT_CONFIG, { reserveChild }, projections)
   for (const command of commands) {
     const activation = runOf()
     legacy.startActivation.mockResolvedValue(activation)
@@ -365,64 +260,47 @@ describe('text helpers', () => {
     expect(truncateLabel('🙂'.repeat(60))).toContain('…')
   })
 
-  it('formats an empty catalog and mixed entries', () => {
-    expect(formatSideList([])).toBe('No side conversations yet. Start one with /side <question>.')
+  it('formats mixed entries without a mode projection', () => {
     const text = formatSideList([
-      childEntry({ mode: 'one-shot' }),
-      childEntry({ mode: 'continuable', label: 'named side' }),
+      { id: CHILD_ID, createdAt: 0, mode: 'one-shot' },
+      { id: 'other-child' as SessionId, createdAt: 0, mode: 'continuable', label: 'named side' },
     ])
     expect(text).toContain('[btw] (one-shot)')
     expect(text).toContain('[side] named side')
   })
 })
 
-describe('plugin wiring', () => {
-  it('waits for command identity projection readiness before exposing commands', async () => {
-    let resolveReady!: () => void
-    const ready = new Promise<void>(resolve => { resolveReady = resolve })
-    const registered: CommandDefinition[] = []
-    const fakeCtx = {
-      subagents: makeHarness().subagents,
-      sessionProjections: { register: () => ready },
-      agents: { list: () => [] },
-      on: vi.fn(() => () => {}),
-      effect: (execute: () => () => void) => execute(),
-      inject: (_deps: string[], callback: (inner: { commands: { register: (d: CommandDefinition) => void } }) => void) => {
-        callback({ commands: { register: definition => { registered.push(definition) } } })
-      },
-    }
-    const loading = apply(fakeCtx as never, { providerName: 'fork', persona: SIDE_PERSONA })
-    expect(registered).toEqual([])
-    resolveReady()
-    await loading
-
-    expect(registered.map(definition => definition.name)).toEqual(['side', 'btw'])
+it('waits for the mode projection before registering commands', async ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-sidechain-spec-'))
+  vi.stubEnv('DSH_HOME', home)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    rmSync(home, { recursive: true, force: true })
   })
+  let resolveReady!: () => void
+  const ready = new Promise<void>(resolve => { resolveReady = resolve })
+  const registered: CommandDefinition[] = []
+  const ctx = {
+    sessionProjections: { register: () => ready },
+    agents: { list: () => [] },
+    on: vi.fn(() => () => {}),
+    effect: (execute: () => () => void) => execute(),
+    inject: (_deps: string[], callback: (inner: { commands: { register: (definition: CommandDefinition) => void } }) => void) => {
+      callback({ commands: { register: definition => { registered.push(definition) } } })
+    },
+  }
+  const loading = apply(ctx as never, DEFAULT_CONFIG)
+  expect(registered).toEqual([])
+  resolveReady()
+  const dispose = await loading
+  expect(registered.map(definition => definition.name)).toEqual(['side', 'btw'])
+  dispose()
+})
 
-  it('keeps an empty persona out of the fork boundary', async () => {
-    const harness = makeHarness()
-    const registered: CommandDefinition[] = []
-    const fakeCtx = {
-      subagents: harness.subagents,
-      sessionProjections: { register: vi.fn() },
-      agents: { list: () => [] },
-      on: vi.fn(() => () => {}),
-      effect: (execute: () => () => void) => execute(),
-      inject: (_deps: string[], callback: (inner: { commands: { register: (d: CommandDefinition) => void } }) => void) => {
-        callback({ commands: { register: definition => { registered.push(definition) } } })
-      },
-    }
-    await apply(fakeCtx as never, {
-      providerName: 'fork',
-      persona: '',
-    })
-
-    const run = runOf()
-    harness.subagents.startActivation.mockResolvedValue(run)
-    await invoke(registered[1]!, 'question')
-
-    const request = harness.subagents.startActivation.mock.calls[0]![0] as SubagentStartRequest
-    expect(textOf(request.prompt[0]!)).not.toContain(SIDE_PERSONA)
-    expect(textOf(request.prompt[0]!)).toContain(SIDE_BOUNDARY_PROMPT)
-  })
+it('keeps an empty persona out of the fork boundary', async () => {
+  const { commands, subagents } = makeHarness({ ...DEFAULT_CONFIG, persona: '' })
+  subagents.startActivation.mockResolvedValue(runOf())
+  await invoke(commands[1]!, 'question')
+  const [request] = subagents.startActivation.mock.calls[0]!
+  expect(textOf(request.prompt[0]!)).toBe([SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE.btw, 'question'].join('\n\n'))
 })

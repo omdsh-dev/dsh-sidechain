@@ -1,16 +1,3 @@
-/**
- * dsh-sidechain plugin: `/side` and `/btw` — isolated side conversations in a
- * fork of the current session (Codex `/side` & `/btw` semantics).
- *
- * Both commands drive the forked subagent backend: the child inherits the
- * parent's completed conversation turns as reference context only (boundary
- * prompt), receives side-conversation instructions (no mutation unless asked,
- * sub-agents off-limits), and never writes into the main session's history.
- * `/side` opens a durable continuable side thread (visible in the web
- * subagent catalog); `/btw` starts a one-shot side question whose answer
- * streams into the sidechain panel. Neither command blocks the main session.
- */
-
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import z from '@deepseek-ai/schemastery'
@@ -18,7 +5,6 @@ import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import { createSidechainCommands } from './commands.ts'
 import { SIDE_PERSONA } from './prompts.ts'
 import { createSettlementSilence } from './settle-silence.ts'
-import type { SideDeps } from './side.ts'
 import { sidechainModesProjection } from './sidechain-projection.ts'
 
 export const name = 'dsh-sidechain'
@@ -44,10 +30,6 @@ export const Config: z<Config> = z.object({
 export async function apply(ctx: Context, config: Config): Promise<() => void> {
   await ctx.sessionProjections.register(sidechainModesProjection)
   const readOnlyTools = config.readOnlyTools?.length ? config.readOnlyTools : undefined
-  const deps: SideDeps = {
-    providerName: config.providerName,
-    ...(config.persona === '' ? {} : { persona: config.persona }),
-  }
   const settlementSilence = createSettlementSilence(ctx)
   const restrictions = new Map<Agent, () => void>()
   const restrictChild = (agent: Agent): void => {
@@ -69,10 +51,8 @@ export async function apply(ctx: Context, config: Config): Promise<() => void> {
     settlementSilence.dispose()
   })
   for (const agent of ctx.agents.list()) restrictChild(agent)
-  // Commands are an optional surface: without a command registry the plugin
-  // still loads harmlessly in minimal deployments.
   ctx.inject(['commands'], (commandCtx) => {
-    for (const definition of createSidechainCommands(ctx.subagents, deps, settlementSilence, ctx.sessionProjections)) {
+    for (const definition of createSidechainCommands(ctx.subagents, config, settlementSilence, ctx.sessionProjections)) {
       commandCtx.commands.register(definition)
     }
   })

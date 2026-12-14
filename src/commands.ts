@@ -1,110 +1,86 @@
-/**
- * Command definitions for `/side` and `/btw` (Codex semantics: both start a
- * side conversation in a fork of the current session). Neither
- * command blocks the main session: the child runs in the background and its
- * transcript streams into the sidechain panel.
- */
-
-import type { CommandDefinition } from '@deepseek-ai/dsh-commands'
+import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import type { Config } from './index.ts'
+import type { SideMode } from './prompts.ts'
 import type { SettlementSilence } from './settle-silence.ts'
-import {
-  askSideOneShot,
-  formatSideList,
-  startSideConversation,
-  type SideDeps,
-  type SubagentsLike,
-} from './side.ts'
+import { formatSideList, sidePrompt, startActivation, truncateLabel, type SubagentsLike } from './side.ts'
 
-/** Build the two commands against a subagent-service face. */
 export function createSidechainCommands(
   subagents: SubagentsLike,
-  deps: SideDeps,
-  settlementSilence: Pick<SettlementSilence, 'noteChild' | 'reserveChild'>,
+  config: Config,
+  settlementSilence: Pick<SettlementSilence, 'reserveChild'>,
   projections: Pick<SessionProjectionRegistry, 'snapshot'>,
 ): CommandDefinition[] {
-  /** Loud hint when the configured provider is absent from the deployment. */
-  const missingProvider = (): string | undefined => {
-    const provider = subagents.getProvider(deps.providerName)
+  function providerError(): string | undefined {
+    const provider = subagents.getProvider(config.providerName)
     if (provider === undefined) {
-      return `sidechain: provider "${deps.providerName}" is not registered — mount @deepseek-ai/dsh-subagent-fork-in-process (or set providerName in the plugin config).`
+      return `sidechain: provider "${config.providerName}" is not registered — mount @deepseek-ai/dsh-subagent-fork-in-process (or set providerName in the plugin config).`
     }
     const continuable = provider.continuable ?? ('prepareContinuable' in provider && typeof provider.prepareContinuable === 'function')
     if (!continuable || !provider.inheritsParentContext) {
-      return `sidechain: provider "${deps.providerName}" must be a local fork provider so side conversations inherit history and enforce tool restrictions.`
+      return `sidechain: provider "${config.providerName}" must be a local fork provider so side conversations inherit history and enforce tool restrictions.`
     }
     return undefined
   }
 
+  async function start(mode: SideMode, question: string, invocation: CommandInvocation): Promise<CommandResult> {
+    const { agent, attachments, signal } = invocation
+    try {
+      const label = truncateLabel(question)
+      const run = await startActivation(subagents, {
+        provider: config.providerName,
+        parent: agent,
+        childId: settlementSilence.reserveChild(agent),
+        label: mode === 'btw' ? `BTW: ${label}` : label,
+        prompt: sidePrompt(question, mode, attachments, config.persona),
+        delivery: 'caller',
+        signal,
+      })
+      if (mode === 'btw') {
+        void run.result.finally(() => run.dispose()).catch(() => {})
+      }
+      const title = mode === 'btw' ? 'BTW question' : 'Side conversation'
+      return { kind: 'success', text: `${title} started: ${run.childId}.` }
+    } catch (error) {
+      const failure = mode === 'btw' ? '/btw failed' : 'failed to start side conversation'
+      return { kind: 'error', text: `sidechain: ${failure}: ${messageOf(error)}` }
+    }
+  }
+
+  const options = { recordInput: false, input: { hint: '<question>', attachments: true } }
   return [
     {
+      ...options,
       name: 'side',
       description: 'Start a side conversation in a fork of the current session',
-      recordInput: false,
-      input: { hint: '<question>', attachments: true },
-      handler: async ({ agent, rawInput, attachments, signal }) => {
-        const missing = missingProvider()
-        if (missing !== undefined) return { kind: 'error', text: missing }
-        const arg = rawInput.trim()
-        if (arg === 'list' || arg === 'ls') {
-          try {
-            signal.throwIfAborted()
-            const { subagentCatalog, sidechainModes } = projections.snapshot(agent.session, ['subagentCatalog', 'sidechainModes']).values
-            if (subagentCatalog === undefined) throw new Error('subagent catalog projection is not available')
-            return { kind: 'success', text: formatSideList(subagentCatalog, sidechainModes) }
-          } catch (error) {
-            return { kind: 'error', text: `sidechain: failed to list side conversations: ${messageOf(error)}` }
-          }
-        }
-        if (arg === '') {
-          return { kind: 'error', text: '/side requires a question: /side <question>' }
-        }
+      async handler(invocation) {
+        const error = providerError()
+        if (error) return { kind: 'error', text: error }
+        const question = invocation.rawInput.trim()
+        if (!question) return { kind: 'error', text: '/side requires a question: /side <question>' }
+        if (question !== 'list' && question !== 'ls') return start('side', question, invocation)
         try {
-          const reservedChildId = settlementSilence.reserveChild(agent)
-          const { childId } = await startSideConversation(
-            subagents, agent, arg, deps, signal, attachments, reservedChildId,
-          )
-          // Stop this child's settlement notice at the parent inbox boundary;
-          // the child remains visible in the sidechain panel.
-          settlementSilence.noteChild(agent, childId)
-          // The trailing id is the machine-readable jump target for the client card.
-          return { kind: 'success', text: `Side conversation started: ${childId}.` }
+          invocation.signal.throwIfAborted()
+          const { subagentCatalog, sidechainModes } = projections.snapshot(
+            invocation.agent.session, ['subagentCatalog', 'sidechainModes'],
+          ).values
+          if (subagentCatalog === undefined) throw new Error('subagent catalog projection is not available')
+          return { kind: 'success', text: formatSideList(subagentCatalog, sidechainModes) }
         } catch (error) {
-          return { kind: 'error', text: `sidechain: failed to start side conversation: ${messageOf(error)}` }
+          return { kind: 'error', text: `sidechain: failed to list side conversations: ${messageOf(error)}` }
         }
       },
     },
     {
+      ...options,
       name: 'btw',
       description: 'Ask a quick question in a fork of the current session',
-      // The question body is not persisted into the parent's command/run log:
-      // the child session is the durable record (the panel reads it there).
-      recordInput: false,
-      input: { hint: '<question>', attachments: true },
-      handler: async ({ agent, rawInput, attachments, signal }) => {
-        const question = rawInput.trim()
-        if (question === '') {
-          return { kind: 'error', text: '/btw requires a question: /btw <question>' }
-        }
-        const missing = missingProvider()
-        if (missing !== undefined) return { kind: 'error', text: missing }
-        try {
-          // Non-blocking one-shot: the child keeps running in the background
-          // and its answer streams into the sidechain panel — the main
-          // session input stays free, nothing is awaited past the start.
-          const reservedChildId = settlementSilence.reserveChild(agent)
-          const run = await askSideOneShot(subagents, agent, question, deps, signal, attachments, reservedChildId)
-          // Stop this child's settlement notice at the parent inbox boundary;
-          // the child remains visible in the sidechain panel.
-          settlementSilence.noteChild(agent, run.childId)
-          void run.result
-            .catch(() => { /* settlement failure still needs the release */ })
-            .then(() => run.dispose().catch(() => { /* disposal must not mask the command result */ }))
-          // The trailing id is the machine-readable jump target for the client card.
-          return { kind: 'success', text: `BTW question started: ${run.childId}.` }
-        } catch (error) {
-          return { kind: 'error', text: `sidechain: /btw failed: ${messageOf(error)}` }
-        }
+      async handler(invocation) {
+        const question = invocation.rawInput.trim()
+        if (!question) return { kind: 'error', text: '/btw requires a question: /btw <question>' }
+        const error = providerError()
+        if (error) return { kind: 'error', text: error }
+        return start('btw', question, invocation)
       },
     },
   ]
