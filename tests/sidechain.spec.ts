@@ -3,20 +3,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { CommandDefinition, CommandId, CommandInvocation } from '@deepseek-ai/dsh-commands'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import { MessageId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
-import type { SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
+import type { SubagentActivation, SubagentActivationSpec } from '@deepseek-ai/dsh-subagent'
 import { apply, type Config } from '../src/index'
 import { createSidechainCommands } from '../src/commands'
 import { SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE, SIDE_PERSONA } from '../src/prompts'
 import type { SettlementSilence } from '../src/settle-silence'
-import {
-  formatSideList,
-  truncateLabel,
-  type SideActivation,
-  type SubagentsLike,
-} from '../src/side'
+import { formatSideList, truncateLabel } from '../src/side'
 
 const PARENT_ID = 'parent-1' as SessionId
 const CHILD_ID = 'child-9' as SessionId
@@ -27,7 +22,7 @@ const DEFAULT_CONFIG: Config = { providerName: 'fork', persona: SIDE_PERSONA }
 
 function makeHarness(config = DEFAULT_CONFIG) {
   const subagents = {
-    startActivation: vi.fn<(spec: SubagentActivationSpec) => Promise<SideActivation>>(),
+    startActivation: vi.fn(async (_spec: SubagentActivationSpec) => runOf()),
     getProvider: vi.fn().mockReturnValue({ name: config.providerName, inheritsParentContext: true, continuable: true }),
   }
   const projections = { snapshot: vi.fn<SessionProjectionRegistry['snapshot']>(() => ({
@@ -51,8 +46,8 @@ function textOf(block: ContentBlock): string {
   return block.type === 'text' ? block.text : ''
 }
 
-function runOf(result: SideActivation['result'] = new Promise(() => {})) {
-  return { childId: CHILD_ID, result, dispose: vi.fn(async () => {}) }
+function runOf(result: SubagentActivation['result'] = new Promise(() => {})) {
+  return { childId: CHILD_ID, name: 'agent-1', messageId: MessageId('first'), result, dispose: vi.fn(async () => {}) }
 }
 
 describe('pinned prompt text', () => {
@@ -102,7 +97,6 @@ describe('/btw (non-blocking one-shot side question)', () => {
 
   it('forwards admitted image blocks into the child prompt', async () => {
     const { subagents, commands } = makeHarness()
-    subagents.startActivation.mockResolvedValue(runOf())
     const image = {
       type: 'image',
       attachment: {
@@ -171,11 +165,9 @@ describe('/btw (non-blocking one-shot side question)', () => {
 
   it('rejects external or unseeded providers before starting an unprotected child', async () => {
     const { subagents, commands } = makeHarness()
-    subagents.startActivation.mockResolvedValue(runOf())
     for (const provider of [
       { name: 'fork', inheritsParentContext: true },
       { name: 'fork', inheritsParentContext: false, continuable: true },
-      { name: 'fork', inheritsParentContext: false, prepareContinuable: vi.fn() },
     ]) {
       subagents.getProvider.mockReturnValue(provider)
       const result = await invoke(commands[1]!, 'question')
@@ -189,7 +181,6 @@ describe('/btw (non-blocking one-shot side question)', () => {
 describe('/side (continuable side thread)', () => {
   it('starts a continuable fork child labeled from the question', async () => {
     const { subagents, commands, reserveChild } = makeHarness()
-    subagents.startActivation.mockResolvedValue(runOf())
     const result = await invoke(commands[0]!, '  investigate the plugin  ')
 
     expect(result).toEqual({ kind: 'success', text: `Side conversation started: ${CHILD_ID}.` })
@@ -233,24 +224,6 @@ describe('/side (continuable side thread)', () => {
     expect(result.kind).toBe('error')
     expect(result.text).toContain('catalog projection is not available')
   })
-})
-
-it('preserves the legacy activation request for previously supported hosts', async () => {
-  const { subagents, projections, reserveChild } = makeHarness()
-  subagents.getProvider.mockReturnValue({ name: 'fork', inheritsParentContext: true, prepareContinuable: vi.fn() })
-  const legacy = { ...subagents, listChildren: vi.fn() }
-  const commands = createSidechainCommands(legacy, DEFAULT_CONFIG, { reserveChild }, projections)
-  for (const command of commands) {
-    const activation = runOf()
-    legacy.startActivation.mockResolvedValue(activation)
-    expect((await invoke(command, 'legacy question')).kind).toBe('success')
-    expect(legacy.startActivation).toHaveBeenLastCalledWith(expect.objectContaining({
-      childId: CHILD_ID, provider: 'fork', delivery: 'caller',
-      request: { parent: agent, prompt: expect.arrayContaining([
-        expect.objectContaining({ type: 'text', text: expect.stringContaining('legacy question') }),
-      ]) },
-    }))
-  }
 })
 
 describe('text helpers', () => {
@@ -299,7 +272,6 @@ it('waits for the mode projection before registering commands', async ({ onTestF
 
 it('keeps an empty persona out of the fork boundary', async () => {
   const { commands, subagents } = makeHarness({ ...DEFAULT_CONFIG, persona: '' })
-  subagents.startActivation.mockResolvedValue(runOf())
   await invoke(commands[1]!, 'question')
   const [request] = subagents.startActivation.mock.calls[0]!
   expect(textOf(request.prompt[0]!)).toBe([SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE.btw, 'question'].join('\n\n'))

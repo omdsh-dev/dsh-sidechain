@@ -1,34 +1,7 @@
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import type {
-  SubagentActivation,
-  SubagentActivationSpec,
-  SubagentCatalogEntry,
-  SubagentProvider,
-} from '@deepseek-ai/dsh-subagent'
+import type { SubagentCatalogEntry } from '@deepseek-ai/dsh-subagent'
 import { SIDE_BOUNDARY_PROMPT, SIDE_MODE_LINE, type SideMode } from './prompts.ts'
 import type { SidechainModes } from './sidechain-projection.ts'
-
-export type SideActivation = Pick<SubagentActivation, 'childId' | 'result' | 'dispose'>
-
-export type SubagentsLike = {
-  getProvider(name: string): Pick<SubagentProvider, 'name' | 'inheritsParentContext' | 'continuable'> | undefined
-} & ({
-  startActivation(spec: SubagentActivationSpec): Promise<SideActivation>
-} | {
-  startActivation(spec: Omit<SubagentActivationSpec, 'parent' | 'prompt'> & {
-    request: Pick<SubagentActivationSpec, 'parent' | 'prompt'>
-  }): Promise<SideActivation>
-  listChildren(parentSessionId: SessionId, signal?: AbortSignal): Promise<SubagentCatalogEntry[]>
-})
-
-export function startActivation(subagents: SubagentsLike, spec: SubagentActivationSpec): Promise<SideActivation> {
-  if ('listChildren' in subagents) {
-    const { parent, prompt, ...options } = spec
-    return subagents.startActivation({ ...options, request: { parent, prompt } })
-  }
-  return subagents.startActivation(spec)
-}
 
 const LABEL_MAX_CHARS = 48
 

@@ -1,12 +1,13 @@
 import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import type { SubagentRuntime } from '@deepseek-ai/dsh-subagent'
 import type { Config } from './index.ts'
 import type { SideMode } from './prompts.ts'
 import type { SettlementSilence } from './settle-silence.ts'
-import { formatSideList, sidePrompt, startActivation, truncateLabel, type SubagentsLike } from './side.ts'
+import { formatSideList, sidePrompt, truncateLabel } from './side.ts'
 
 export function createSidechainCommands(
-  subagents: SubagentsLike,
+  subagents: Pick<SubagentRuntime, 'getProvider' | 'startActivation'>,
   config: Config,
   settlementSilence: Pick<SettlementSilence, 'reserveChild'>,
   projections: Pick<SessionProjectionRegistry, 'snapshot'>,
@@ -16,8 +17,7 @@ export function createSidechainCommands(
     if (provider === undefined) {
       return `sidechain: provider "${config.providerName}" is not registered — mount @deepseek-ai/dsh-subagent-fork-in-process (or set providerName in the plugin config).`
     }
-    const continuable = provider.continuable ?? ('prepareContinuable' in provider && typeof provider.prepareContinuable === 'function')
-    if (!continuable || !provider.inheritsParentContext) {
+    if (!provider.continuable || !provider.inheritsParentContext) {
       return `sidechain: provider "${config.providerName}" must be a local fork provider so side conversations inherit history and enforce tool restrictions.`
     }
     return undefined
@@ -27,7 +27,7 @@ export function createSidechainCommands(
     const { agent, attachments, signal } = invocation
     try {
       const label = truncateLabel(question)
-      const run = await startActivation(subagents, {
+      const run = await subagents.startActivation({
         provider: config.providerName,
         parent: agent,
         childId: settlementSilence.reserveChild(agent),

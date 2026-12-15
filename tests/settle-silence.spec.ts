@@ -3,25 +3,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import { createSettlementSilence } from '../src/settle-silence'
 
 const OTHER = '22222222-2222-4222-8222-222222222222' as SessionId
 
-function notice(sender: string, kind: 'agent-message' | 'subagent-report' | 'subagent-settled' = 'subagent-settled'): UserMessage {
-  return {
-    role: 'user',
-    content: [{ type: 'text', text: 'Background subagent finished.' }],
-    source: { kind, form: 'notice', senderSessionId: sender },
-  } as unknown as UserMessage
-}
-
-function userMessage(text: string): UserMessage {
-  return {
-    role: 'user',
-    content: [{ type: 'text', text }],
-    source: { kind: 'user' },
-  } as unknown as UserMessage
+function notice(senderSessionId: SessionId, kind: 'agent-message' | 'subagent-settled' = 'subagent-settled'): UserMessage {
+  const summary = 'Background subagent finished.'
+  return createUserMessage({
+    content: [{ type: 'text', text: summary }],
+    source: kind === 'agent-message'
+      ? { kind, form: 'relay', senderSessionId }
+      : { kind, form: 'notice', summary, senderSessionId },
+  })
 }
 
 function fakeAgent(): Agent & { delivered: { method: string; message: UserMessage }[] } {
@@ -69,23 +64,17 @@ describe('createSettlementSilence', () => {
     },
   )
 
-  it.each(['agent-message', 'subagent-report'] as const)('also drops %s from a recorded side child', (kind) => {
-    const { silence } = setup()
-    const parent = fakeAgent()
-    const childId = silence.reserveChild(parent)
-    parent.followup(notice(childId, kind))
-    expect(parent.delivered).toEqual([])
-  })
-
   it('passes ordinary messages and notices from unregistered children', () => {
     const { silence } = setup()
     const parent = fakeAgent()
     silence.reserveChild(parent)
-    parent.followup(userMessage('继续干活'))
-    parent.steer(notice(OTHER))
+    const user = createUserMessage({ content: [{ type: 'text', text: '继续干活' }], source: { kind: 'user' } })
+    const other = notice(OTHER)
+    parent.followup(user)
+    parent.steer(other)
     expect(parent.delivered).toEqual([
-      { method: 'followup', message: userMessage('继续干活') },
-      { method: 'steer', message: notice(OTHER) },
+      { method: 'followup', message: user },
+      { method: 'steer', message: other },
     ])
   })
 
@@ -119,8 +108,9 @@ describe('createSettlementSilence', () => {
     const parent = fakeAgent()
     const childId = silence.reserveChild(parent)
     silence.dispose()
-    parent.followup(notice(childId))
-    expect(parent.delivered).toEqual([{ method: 'followup', message: notice(childId) }])
+    const message = notice(childId)
+    parent.followup(message)
+    expect(parent.delivered).toEqual([{ method: 'followup', message }])
     expect(dispose).toHaveBeenCalledTimes(1)
   })
 })

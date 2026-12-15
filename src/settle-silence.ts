@@ -51,16 +51,10 @@ function saveChildren(children: ReadonlySet<SessionId>): void {
   writeFileSync(path, JSON.stringify([...children]), 'utf8')
 }
 
-interface SettlementSource {
-  kind?: string | undefined
-  senderSessionId?: string | undefined
-}
-
 function isSideChildDelivery(message: UserMessage, children: ReadonlySet<SessionId>): boolean {
-  const source = message.source as SettlementSource | undefined
-  return (source?.kind === 'agent-message' || source?.kind === 'subagent-report' || source?.kind === 'subagent-settled')
-    && source.senderSessionId !== undefined
-    && children.has(source.senderSessionId as SessionId)
+  const { source } = message
+  return (source.kind === 'agent-message' || source.kind === 'subagent-settled')
+    && children.has(source.senderSessionId)
 }
 
 export function createSettlementSilence(ctx: Context): SettlementSilence {

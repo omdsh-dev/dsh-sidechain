@@ -1,11 +1,13 @@
 # DSH 0.3.0 适配记录
 
-## 0.3.0-rc.1
+## Sidechain `0.3.0-rc.2`
 
-DSH 的本地子会话提供方改用 `continuable: true` 声明续聊能力。Sidechain 优先读取该声明，旧版提供方仍通过 `prepareContinuable` 判断。两种路径都要求继承父会话上下文。客户端使用 React 19 的 JSX 类型，运行时仍使用宿主提供的 React。
+支持 DSH `0.3.0-rc.1` 和 `0.3.0-rc.2`。开发依赖固定到 `0.3.0-rc.2`，运行时使用宿主提供的 Cordis 4.2 和 React 19。
 
-2026-12-14 验证了以下流程。
+`/side` 和 `/btw` 都要求提供方声明 `continuable: true` 和 `inheritsParentContext: true`。插件预留子会话 ID，直接将 `parent` 和 `prompt` 传给 `startActivation`。父会话只拦截来自已登记侧会话的 `agent-message` 和 `subagent-settled` 消息。
 
-- Host 和 Client 类型检查、构建及 49 项测试通过。工具权限测试使用新版原生工具注册表和 `ctx.tools.execute()`。菜单卸载测试使用官方包内的 SlotCore 源码，修正测试入口后单独复测通过。
-- 官方兼容检查接受清单声明的 10 个版本。使用独立 Web 配置，在官方 `0.3.0-rc.1` 和 `0.2.2-rc.5` 上安装并核对构建产物。两版真实模型和浏览器均通过菜单名称与图标、BTW 上下文继承与只读、主输入草稿保留、SIDE 文件读取与续聊、同一侧栏多标签、`/side list`、主日志隔离和刷新恢复验证。结果保存在本地 `dist/rc301-compatibility/`。
-- 独立 CLI 拒绝操作 Desktop 配置。本轮未实测 Electron，也未逐一复测更早的宿主。
+## 验证
+
+2026-12-15，`pnpm check` 通过服务端和客户端类型检查、44 项测试及构建。DSH 官方兼容检查接受两个目标版本，拒绝范围外的抽查版本。
+
+将同一份 `pnpm pack` 产物分别安装到两个官方版本的独立 Web 配置，核对安装后的构建文件。在 Chromium 中使用本地模拟模型，验证命令菜单、`/btw` 上下文继承与只读、主输入草稿保留、`/side` 读文件与续聊、侧栏多标签、`/side list`、主日志隔离和刷新恢复。未测试 Desktop 或真实模型。

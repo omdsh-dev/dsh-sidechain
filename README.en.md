@@ -28,13 +28,13 @@ https://omdsh-dev.github.io/dsh-sidechain/index.json
 
 This URL is for **Add index source**. If using the **Install plugin** input instead, enter `github:omdsh-dev/dsh-sidechain`.
 
-Find **Sidechain**, check that your DSH version is supported, and install it. Sidechain `0.3.0-rc.1` supports DSH `0.3.0-rc.1`, `0.2.2-rc.1` through `0.2.2-rc.5`, and `0.2.1-rc.2` through `0.2.1-rc.5`. This project's index lists only the most recently published plugin version.
+Find **Sidechain**, check that your DSH version is supported, and install it. Sidechain `0.3.0-rc.2` supports DSH `0.3.0-rc.1` and `0.3.0-rc.2`. This project's index lists only the most recently published plugin version.
 
 You can also install Sidechain using the indexes provided by [DSH Market](https://dsh.market/) or [dshfind](https://dshfind.com/zh). Copy the index URL from either site into DSH's **Discover → Add index source**, then search for **Sidechain** and install it.
 
 ### Install or remove on Desktop
 
-The standalone DSH `0.3.0-rc.1` CLI cannot manage the Desktop profile. In Desktop, use the plugin market or enter `github:omdsh-dev/dsh-sidechain` in **Install plugin**. Use the Desktop plugin manager to uninstall Sidechain.
+The standalone CLI cannot manage the Desktop profile. In Desktop, use the plugin market or enter `github:omdsh-dev/dsh-sidechain` in **Install plugin**. Use the Desktop plugin manager to uninstall Sidechain.
 
 ### Install on Web from the command line
 
@@ -72,4 +72,4 @@ Sidechain filters and blocks tool calls outside this list; the main session is u
 - Both `/side` and `/btw` require a question. Forks include completed turns only, not a turn that is still running.
 - `/side list` lists all direct child conversations in the session, not only threads created by Sidechain.
 - `/btw` is read-only in Sidechain's UI. DSH still stores it as a continuable child session, so other clients or direct API access may allow continuing it.
-- Desktop and Web use separate profiles. Install the plugin separately for each. Desktop was verified on an earlier release. Testing for `0.3.0-rc.1` covered Web only.
+- Desktop and Web use separate profiles. Install the plugin separately for each.

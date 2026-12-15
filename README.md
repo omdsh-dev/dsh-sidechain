@@ -28,13 +28,13 @@ https://omdsh-dev.github.io/dsh-sidechain/index.json
 
 这个地址用于**添加索引源**；若使用**安装插件**输入框，请填写 `github:omdsh-dev/dsh-sidechain`。
 
-找到 **Sidechain 侧会话**，确认 DSH 版本满足兼容范围后安装。`0.3.0-rc.1` 版插件支持 DSH `0.3.0-rc.1`、`0.2.2-rc.1` 至 `0.2.2-rc.5` 和 `0.2.1-rc.2` 至 `0.2.1-rc.5`。本项目索引只列出最近发布的插件版本。
+找到 **Sidechain 侧会话**，确认 DSH 版本满足兼容范围后安装。`0.3.0-rc.2` 版插件支持 DSH `0.3.0-rc.1` 和 `0.3.0-rc.2`。本项目索引只列出最近发布的插件版本。
 
 也可以通过 [DSH Market](https://dsh.market/) 或 [dshfind](https://dshfind.com/zh) 提供的索引源安装 Sidechain。在对应网站复制索引源地址，添加到 DSH 的**发现 → 添加索引源**，再搜索 **Sidechain** 安装。
 
 ### Desktop 安装与卸载
 
-DSH `0.3.0-rc.1` 的独立 CLI 无法管理 Desktop 配置。请在 Desktop 内通过插件市场安装，或在**安装插件**中输入 `github:omdsh-dev/dsh-sidechain`。卸载也在 Desktop 的插件管理界面完成。
+独立 CLI 无法管理 Desktop 配置。请在 Desktop 内通过插件市场安装，或在**安装插件**中输入 `github:omdsh-dev/dsh-sidechain`。卸载也在 Desktop 的插件管理界面完成。
 
 ### Web 命令行安装
 
@@ -72,4 +72,4 @@ dsh plugin --profile web remove @dsh-external/dsh-sidechain
 - `/side` 和 `/btw` 都需要提供问题；fork 只继承已完成的对话回合，不包含正在生成的内容。
 - `/side list` 会列出当前会话的所有直接子会话，不限于 Sidechain 创建的线程。
 - `/btw` 在 Sidechain 界面中只读；DSH 底层仍将它保存为可续聊的子会话，其他客户端或直接 API 调用仍可能继续该会话。
-- Desktop 与 Web 使用独立配置，需分别安装插件。旧版 Desktop 已实测可用，`0.3.0-rc.1` 本次仅在 Web 实测。
+- Desktop 与 Web 使用独立配置，需分别安装插件。
