@@ -32,15 +32,15 @@
       },
       "versions": [
         {
-          "version": "0.3.0-rc.2",
-          "publishTimestamp": 1797302841,
+          "version": "0.3.0-rc.3",
+          "publishTimestamp": 1797500496,
           "source": {
             "type": "git",
             "url": "https://github.com/omdsh-dev/dsh-sidechain",
-            "commit": "d550de204cc5d3810c4e4760be906d9ffaf96aaf"
+            "commit": "d62969ec7c70e54976a27a48d0e2c116b323a830"
           },
           "engines": {
-            "dsh": "0.3.0-rc.1 || 0.3.0-rc.2"
+            "dsh": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3"
           }
         }
       ]
