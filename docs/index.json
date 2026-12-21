@@ -13,7 +13,7 @@
       },
       "description": {
         "en": "Ask a quick /btw question or continue a /side conversation with inherited context and a separate history.",
-        "zh": "用 /btw 随时侧问，用 /side 持续追问；继承主会话上下文，保持独立记录。"
+        "zh": "用 /btw 随时侧问，用 /side 持续追问。侧会话继承主会话上下文，保持独立记录。"
       },
       "icon": "./icon.svg",
       "author": "omdsh-dev",
@@ -33,11 +33,11 @@
       "versions": [
         {
           "version": "0.3.0-rc.4",
-          "publishTimestamp": 1797823049,
+          "publishTimestamp": 1797829856,
           "source": {
             "type": "git",
             "url": "https://github.com/omdsh-dev/dsh-sidechain",
-            "commit": "434aab89b983897906c3b33f923d96367c8567cc"
+            "commit": "bef9b4ae5c214d37540a035aee7f93652586d7fa"
           },
           "engines": {
             "dsh": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4"
