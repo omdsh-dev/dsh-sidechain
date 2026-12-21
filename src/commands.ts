@@ -1,7 +1,8 @@
-import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
+import { CommandDefinitionId, type CommandDefinition, type CommandInvocation, type CommandResult } from '@deepseek-ai/dsh-commands'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import type { SubagentRuntime } from '@deepseek-ai/dsh-subagent'
 import type { Config } from './index.ts'
+import { SIDE_DEFINITION_ID } from './command-result.ts'
 import type { SideMode } from './prompts.ts'
 import type { SettlementSilence } from './settle-silence.ts'
 import { formatSideList, sidePrompt, truncateLabel } from './side.ts'
@@ -11,7 +12,8 @@ export function createSidechainCommands(
   config: Config,
   settlementSilence: Pick<SettlementSilence, 'reserveChild'>,
   projections: Pick<SessionProjectionRegistry, 'snapshot'>,
-): CommandDefinition[] {
+  sideName = 'side',
+): [CommandDefinition, CommandDefinition] {
   function providerError(): string | undefined {
     const provider = subagents.getProvider(config.providerName)
     if (provider === undefined) {
@@ -51,21 +53,22 @@ export function createSidechainCommands(
   return [
     {
       ...options,
-      name: 'side',
+      name: sideName,
+      definitionId: CommandDefinitionId(SIDE_DEFINITION_ID),
       description: 'Start a side conversation in a fork of the current session',
       async handler(invocation) {
         const error = providerError()
         if (error) return { kind: 'error', text: error }
         const question = invocation.rawInput.trim()
-        if (!question) return { kind: 'error', text: '/side requires a question: /side <question>' }
-        if (question !== 'list' && question !== 'ls') return start('side', question, invocation)
+        if (!question) return { kind: 'error', text: `/${sideName} requires a question: /${sideName} <question>` }
+        if (question !== 'list' && question !== 'ls') return start('side', question.replace(/^--\s+/, ''), invocation)
         try {
           invocation.signal.throwIfAborted()
           const { subagentCatalog, sidechainModes } = projections.snapshot(
             invocation.agent.session, ['subagentCatalog', 'sidechainModes'],
           ).values
           if (subagentCatalog === undefined) throw new Error('subagent catalog projection is not available')
-          return { kind: 'success', text: formatSideList(subagentCatalog, sidechainModes) }
+          return { kind: 'success', text: formatSideList(subagentCatalog, sidechainModes, sideName) }
         } catch (error) {
           return { kind: 'error', text: `sidechain: failed to list side conversations: ${messageOf(error)}` }
         }

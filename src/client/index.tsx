@@ -11,13 +11,16 @@ import { NativeChildObserver, SidechainReadOnly, nativeChildAddress, sidechainCo
 import { NS, en, zh } from './locales.ts'
 import { boundaryTextRule, SidechainBoundary } from './boundary-text.tsx'
 import { installCommandMenu } from './command-menu.tsx'
+import { commandModes } from '../command-result.ts'
+import { installNewSideConversation } from './NewSideConversation.tsx'
 
 export const name = 'dsh-sidechain'
-export const inject = ['slots', 'sessions', 'locale', 'sidebarRight', 'uiConversation']
+export const inject = ['slots', 'sessions', 'locale', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote.commands', 'uiConversation']
 
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-sidechain: dictionaries')
   installCommandMenu(ctx)
+  installNewSideConversation(ctx)
   ctx.uiConversation.userText.register(boundaryTextRule)
   ctx.slots.inject('conversation.user.text.node', () => ctx.slots.register({
     name: 'conversation.user.text.node', key: 'sidechain-boundary', locale: NS,
@@ -28,9 +31,9 @@ export function apply(ctx: Context): void {
       ctx.sidebarRight.openResource(nativeChildAddress(parentId, childId), { kind: 'subagentchat' })
     },
   })
-  for (const key of ['side', 'btw'] as const) {
+  for (const key of commandModes.keys()) {
     ctx.slots.inject('conversation.chat.commandview', () => ctx.slots.register({
-      name: 'conversation.chat.commandview', key, locale: NS, inject: childActions,
+      name: 'conversation.chat.commandview', key, priority: key === 'side' ? 1 : 0, locale: NS, inject: childActions,
     }, SideCommandCard))
   }
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({

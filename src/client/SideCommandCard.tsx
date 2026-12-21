@@ -1,7 +1,7 @@
 import type { CommandNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sideCommandResult } from '../command-result.ts'
+import { commandModes, sideCommandResult } from '../command-result.ts'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NativeChildActions } from './native-sidebar.tsx'
 import { NS } from './locales.ts'
@@ -18,7 +18,8 @@ const MARKDOWN_LABELS = {
 
 export function resolveChildSessionId(node: CommandNode): SessionId | undefined {
   const created = sideCommandResult(node.outcome)
-  return created && created.mode === node.name ? created.childId : undefined
+  if (!created || node.name === null) return undefined
+  return created.mode === commandModes.get(node.name) ? created.childId : undefined
 }
 
 /** Last resolved child id for each observed sidechain command. */
@@ -40,7 +41,7 @@ export function observeCreatedChildren(
   const known = new Map(previous)
   const children: SessionId[] = []
   for (const node of nodes) {
-    if (node.name !== 'side' && node.name !== 'btw') continue
+    if (node.name === null || !commandModes.has(node.name)) continue
     const child = resolveChildSessionId(node)
     if (
       previous !== undefined

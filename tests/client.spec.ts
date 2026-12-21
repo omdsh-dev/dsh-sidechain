@@ -23,9 +23,9 @@ function node(partial: Partial<CommandNode> = {}): CommandNode {
 }
 
 describe('resolveChildSessionId', () => {
-  it('resolves /side success text', () => {
+  it.each(['side', 'sc'])('can reopen /%s conversations after switching command names', name => {
     expect(resolveChildSessionId(node({
-      name: 'side',
+      name,
       outcome: { kind: 'success', text: `Side conversation started: ${CHILD_ID}.` },
     }))).toBe(CHILD_ID)
   })
@@ -109,6 +109,7 @@ describe('native sidebar integration', () => {
       effect: (callback: () => void) => callback(), locale: { register: vi.fn(), bind: vi.fn() },
       uiConversation: { userText: { register: vi.fn() } },
       sidebarRight: { mounted: { getSnapshot: () => mounted }, openResource },
+      sidebarRightTabs: { register: vi.fn() },
       sessions: {
         list: { getSnapshot: () => ({ projectionsBySession: projections }), subscribe: (callback: () => void) => { refresh = callback; return () => {} } },
         refreshProjections: vi.fn(),
@@ -153,8 +154,9 @@ describe('command menu presentation', () => {
       groups: [
         { source: 'command', status: 'ready', items: [
           { name: 'compact', label: '压缩', section: '指令' },
-          { name: 'side', description: 'host side description', hint: '<question>', section: '指令' },
+          { name: 'sc', description: 'host side description', hint: '<question>', section: '指令' },
           { name: 'btw', description: 'host btw description', hint: '<question>', section: '指令' },
+          { name: 'side', label: '侧边对话' },
         ] },
         { source: 'skill', status: 'ready', items: [{ name: 'side', label: 'Unrelated skill' }] },
       ],
@@ -166,7 +168,8 @@ describe('command menu presentation', () => {
       expect(localized.generation).toBe(state.generation)
       expect(localized.groups[1]).toBe(state.groups[1])
       expect(localized.groups[0]!.items[0]).toBe(state.groups[0]!.items[0])
-      expect(localized.groups[0]!.items.map(item => item.name)).toEqual(['compact', 'side', 'btw'])
+      expect(localized.groups[0]!.items[3]).toBe(state.groups[0]!.items[3])
+      expect(localized.groups[0]!.items.map(item => item.name)).toEqual(['compact', 'sc', 'btw', 'side'])
       for (const [index, name] of [[1, 'side'], [2, 'btw']] as const) {
         expect(localized.groups[0]!.items[index]).toEqual({
           ...state.groups[0]!.items[index],

@@ -5,6 +5,7 @@ import { IconBranchOutlineRegular, IconQuestionOutlineRegular } from '@deepseek-
 import type { StoredEntry, Translate } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { NS, type SidechainKey } from './locales.ts'
+import { commandModes } from '../command-result.ts'
 
 type NativeMenuEntry = StoredEntry & {
   component: ComponentType<MenuViewProps>
@@ -17,11 +18,15 @@ export function localizeCommandMenu(state: MenuState, t: Translate<SidechainKey>
     ...state,
     groups: state.groups.map(group => group.source !== 'command' ? group : {
       ...group,
-      items: group.items.map(item => item.name !== 'side' && item.name !== 'btw' ? item : {
-        ...item,
-        label: t(`command.${item.name}.label`),
-        description: t(`command.${item.name}.description`),
-        icon: item.name === 'side' ? IconBranchOutlineRegular : IconQuestionOutlineRegular,
+      items: group.items.map(item => {
+        const mode = commandModes.get(item.name)
+        if (!mode || item.hint === undefined) return item
+        return {
+          ...item,
+          label: t(`command.${mode}.label`),
+          description: t(`command.${mode}.description`),
+          icon: mode === 'side' ? IconBranchOutlineRegular : IconQuestionOutlineRegular,
+        }
       }),
     }),
   }

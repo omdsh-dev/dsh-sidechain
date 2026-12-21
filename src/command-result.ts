@@ -1,6 +1,10 @@
-import type { CommandResult } from '@deepseek-ai/dsh-commands'
+import type { CommandResult } from '@deepseek-ai/dsh-commands/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SideMode } from './prompts.ts'
+
+export const SIDE_DEFINITION_ID = '@dsh-external/dsh-sidechain/side'
+export const SIDE_ALIAS = 'sc'
+export const commandModes = new Map<string, SideMode>([['side', 'side'], [SIDE_ALIAS, 'side'], ['btw', 'btw']])
 
 export function sideCommandResult(result: Pick<CommandResult, 'kind' | 'text'> | null): { childId: SessionId; mode: SideMode } | undefined {
   if (result?.kind !== 'success' || result.text === undefined) return undefined

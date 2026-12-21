@@ -4,6 +4,10 @@
 
 Sidechain lets you ask a quick question or start a separate conversation without interrupting your main DSH session.
 
+## Start in the sidebar
+
+Open the right sidebar and choose **New side conversation**. If a tab is already open, click **+** first. Press Enter to send or Shift + Enter for a new line. Switching tabs preserves your draft. Sending the first message creates the child session and opens the native chat for follow-ups.
+
 ## Commands
 
 | Command | What it does |
@@ -12,7 +16,9 @@ Sidechain lets you ask a quick question or start a separate conversation without
 | `/side <question>` | Start a side conversation you can continue in its own thread. |
 | `/side list` | List the current session's direct child conversations. |
 
-Type `/` to find `/btw` and `/side` in DSH's native command menu. Their icons, names, and descriptions follow the DSH language setting.
+Type `/` to find these commands in DSH's native command menu.
+
+Sidechain uses `/side` by default. When the official experimental Sidechat plugin is enabled, its `/side` opens a branch. Use `/sc <question>` to ask Sidechain directly and `/sc list` to list child sessions. Disabling Sidechat restores `/side`. The `/btw` command and **New side conversation** sidebar entry stay available.
 
 Side conversations use the current session's completed history as context and keep their messages and tool activity in a separate thread. Both commands open the native DSH sidebar; multiple side conversations appear as tabs in the same sidebar. `/side` supports follow-up messages, while `/btw` is read-only in the Sidechain UI and intended for one-off questions.
 

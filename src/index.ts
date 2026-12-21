@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import z from '@deepseek-ai/schemastery'
 import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import { createSidechainCommands } from './commands.ts'
+import { SIDE_ALIAS } from './command-result.ts'
 import { SIDE_PERSONA } from './prompts.ts'
 import { createSettlementSilence } from './settle-silence.ts'
 import { sidechainModesProjection } from './sidechain-projection.ts'
@@ -52,9 +53,18 @@ export async function apply(ctx: Context, config: Config): Promise<() => void> {
   })
   for (const agent of ctx.agents.list()) restrictChild(agent)
   ctx.inject(['commands'], (commandCtx) => {
-    for (const definition of createSidechainCommands(ctx.subagents, config, settlementSilence, ctx.sessionProjections)) {
-      commandCtx.commands.register(definition)
-    }
+    const sideName = () => commandCtx.get('sidechat') === undefined ? 'side' : SIDE_ALIAS
+    const definitions = (name: string) => createSidechainCommands(ctx.subagents, config, settlementSilence, ctx.sessionProjections, name)
+    const [side, btw] = definitions(sideName())
+    commandCtx.commands.register(btw)
+    let active = side.name
+    let remove = commandCtx.commands.register(side)
+    commandCtx.on('internal/service', service => {
+      if (service !== 'sidechat' || active === sideName()) return
+      remove()
+      active = sideName()
+      remove = commandCtx.commands.register(definitions(active)[0])
+    })
   })
   return dispose
 }

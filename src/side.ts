@@ -21,10 +21,9 @@ export function truncateLabel(text: string): string {
   return chars.length <= LABEL_MAX_CHARS ? normalized : chars.slice(0, LABEL_MAX_CHARS).join('') + '…'
 }
 
-/** Render the direct-child catalog as readable lines for `/side list`. */
-export function formatSideList(entries: readonly SubagentCatalogEntry[], modes: SidechainModes = {}): string {
+export function formatSideList(entries: readonly SubagentCatalogEntry[], modes: SidechainModes = {}, sideName = 'side'): string {
   if (entries.length === 0) {
-    return 'No side conversations yet. Start one with /side <question>.'
+    return `No side conversations yet. Start one with /${sideName} <question>.`
   }
   const lines = entries.map((entry) => {
     const mode = modes[entry.id] ?? (entry.mode === 'one-shot' ? 'btw' : entry.mode === 'continuable' ? 'side' : entry.mode)

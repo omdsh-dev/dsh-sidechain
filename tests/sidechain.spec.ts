@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { CommandDefinition, CommandId, CommandInvocation } from '@deepseek-ai/dsh-commands'
+import { Context } from '@deepseek-ai/cordis'
+import { CommandRuntime, type CommandDefinition, type CommandId, type CommandInvocation } from '@deepseek-ai/dsh-commands'
 import { MessageId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import { SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
@@ -190,6 +191,12 @@ describe('/side (continuable side thread)', () => {
     expect(textOf(spec.prompt[0]!)).toContain(SIDE_MODE_LINE.side)
   })
 
+  it('treats a sidebar message after -- as literal text even when it names a subcommand', async () => {
+    const { subagents, commands } = makeHarness()
+    await invoke(commands[0]!, ' -- list')
+    expect(subagents.startActivation.mock.calls[0]?.[0].label).toBe('list')
+  })
+
   it('lists children of the current session through /side list', async () => {
     const { projections, commands } = makeHarness()
     projections.snapshot.mockReturnValue({ asOfSeq: SessionSeq(0), meta: {}, values: {
@@ -243,7 +250,7 @@ describe('text helpers', () => {
   })
 })
 
-it('waits for the mode projection before registering commands', async ({ onTestFinished }) => {
+it('waits for the mode projection and switches /side to /sc only while Sidechat is active', async ({ onTestFinished }) => {
   const home = mkdtempSync(join(tmpdir(), 'dsh-sidechain-spec-'))
   vi.stubEnv('DSH_HOME', home)
   onTestFinished(() => {
@@ -252,21 +259,30 @@ it('waits for the mode projection before registering commands', async ({ onTestF
   })
   let resolveReady!: () => void
   const ready = new Promise<void>(resolve => { resolveReady = resolve })
-  const registered: CommandDefinition[] = []
+  const host = new Context()
+  onTestFinished(() => host.fiber.dispose())
+  await host.plugin(CommandRuntime)
+  const names = () => host.commands.list(agent).map(command => command.name)
   const ctx = {
     sessionProjections: { register: () => ready },
     agents: { list: () => [] },
     on: vi.fn(() => () => {}),
     effect: (execute: () => () => void) => execute(),
-    inject: (_deps: string[], callback: (inner: { commands: { register: (definition: CommandDefinition) => void } }) => void) => {
-      callback({ commands: { register: definition => { registered.push(definition) } } })
-    },
+    inject: host.inject.bind(host),
   }
   const loading = apply(ctx as never, DEFAULT_CONFIG)
-  expect(registered).toEqual([])
+  expect(names()).toEqual([])
   resolveReady()
   const dispose = await loading
-  expect(registered.map(definition => definition.name)).toEqual(['side', 'btw'])
+  expect(names()).toEqual(['btw', 'side'])
+  const identity = host.commands.find(agent, 'side')!.definitionId
+  expect(identity).toBeDefined()
+  const official = host.plugin((scope: Context) => { scope.provide('sidechat', {}) })
+  await official
+  expect(names()).toEqual(['btw', 'sc'])
+  expect(host.commands.find(agent, 'sc')!.definitionId).toBe(identity)
+  await official.dispose()
+  expect(names()).toEqual(['btw', 'side'])
   dispose()
 })
 

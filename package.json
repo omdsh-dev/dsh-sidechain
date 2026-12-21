@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-sidechain",
-  "description": "DSH side-conversation plugin: /side and /btw start isolated forked child sessions (Codex /side & /btw semantics).",
+  "description": "Start isolated side conversations with /side or ask one-off questions with /btw.",
   "version": "0.3.0-rc.4",
   "private": true,
   "author": "omdsh-dev",

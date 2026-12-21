@@ -2,7 +2,7 @@
   "id": "dsh-sidechain",
   "version": "0.3.0-rc.4",
   "main": "./lib/index.js",
-  "description": "DSH side-conversation plugin: /side and /btw start isolated forked child sessions (Codex /side & /btw semantics).",
+  "description": "Start isolated side conversations with /side or ask one-off questions with /btw.",
   "engines": {
     "dsh": "0.3.0-rc.1 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4"
   },
